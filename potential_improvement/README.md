@@ -4,6 +4,17 @@
 
 程式與數據取自[原始補強實驗 d6b51b7](https://github.com/yianchen0630/gvc1d-texture-enhancement/tree/d6b51b7aeb6458e601957512432b77fbae7f094f)，該版本有完整的測量方法與分析。
 
+## 補強前後對照影片
+
+四支 MP4 放在 [Google Drive 影片資料夾](https://drive.google.com/drive/folders/14GMilaWUh86i8LLrFKFDxzaKJnP94Cr3)。左側是 GVC1D 重建，右側是加入側流後的畫面。
+
+| 檔名 | 畫面內容 |
+|---|---|
+| `01_FourPeople_Poster_ROI_CRF34.mp4` | FourPeople 固定海報補丁（CRF 34），下方附文字放大。 |
+| `02_Mobcal_Full_Frame_Texture.mp4` | Mobcal 全畫面紋理補強。 |
+| `03_ParkRun_Full_Frame_Texture.mp4` | ParkRun 全畫面紋理補強。 |
+| `04_FourPeople_Full_Frame_Texture.mp4` | FourPeople 全畫面紋理補強，使用 nano4 的重建影格。 |
+
 ## 三支影片的全畫面與自動選區比較
 
 依[主實驗 README](../README.md)準備環境及三支課程 YUV，確認 FFmpeg 有 `libx264` 和 `libx264rgb`。以下從 repo 根目錄執行。
