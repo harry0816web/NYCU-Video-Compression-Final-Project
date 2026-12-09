@@ -1,6 +1,14 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
+gvc_qp=${1:-7}
+case "$gvc_qp" in
+    4) suffix=_qp4 ;;
+    7) suffix= ;;
+    *) echo "Usage: bash scripts/run_class_c.sh [4|7]" >&2; exit 2 ;;
+esac
+provided="results/class_c_provided${suffix}"
+refined="results/class_c_refined${suffix}"
 hm="../Provided Codec/HEVC Reference Encoders"
 vtm="../Provided Codec/VVC Reference Encoders"
 for app in "$hm/bin/TAppEncoderStatic" "$hm/bin/TAppDecoderStatic" "$vtm/bin/EncoderAppStatic" "$vtm/bin/DecoderAppStatic"; do
@@ -33,5 +41,5 @@ if {r["sequence"] for r in rows} != {"TestSeq1", "TestSeq2", "TestSeq3"} or any(
 ):
     raise SystemExit("Incomplete results/qp7_actual. Move it aside and rerun.")
 PY
-python evaluate_class_c.py "${opts[@]}" --output-dir results/class_c_provided
-python evaluate_class_c.py "${opts[@]}" --refine-from results/class_c_provided --output-dir results/class_c_refined
+python evaluate_class_c.py "${opts[@]}" --gvc-qp "$gvc_qp" --output-dir "$provided"
+python evaluate_class_c.py "${opts[@]}" --gvc-qp "$gvc_qp" --refine-from "$provided" --output-dir "$refined"

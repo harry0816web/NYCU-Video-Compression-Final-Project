@@ -2,6 +2,17 @@
 
 本專案用三支 720p 影片各 120 幀測試 GVC1D。QP 7 的實際碼率由完整位元流計算，三支按片長加權為 **447.06 kbps**，同次推論的熵估計為 **442.79 kbps**。以下指令從 clone 下來的 repo 根目錄執行。
 
+## 助教重現與繳交入口
+
+| 項目 | 檔案與執行方式 |
+|---|---|
+| 正式 C 類三編碼器比較 | [QP 4 九組結果](experiment/class_c_qp4_summary.csv)包含三支影片各自的碼率、MS-SSIM 與 LPIPS。先依下方設定好環境及資料，再執行 `bash scripts/run_class_c.sh 4`。HM/VTM 對齊 GVC1D QP 4 的估計碼率，比較表及程式生成的並排影片會寫到 `results/class_c_refined_qp4/`。 |
+| 簡報使用的三支重建對照影片 | [Mobcal：GVC1D vs HEVC](demo/TestSeq1_GVC1D_vs_HEVC.mp4)、[ParkRun：GVC1D vs VVC](demo/TestSeq2_GVC1D_vs_VVC.mp4)、[FourPeople：GVC1D vs VVC](demo/TestSeq3_GVC1D_vs_VVC.mp4)。三支都是左邊 GVC1D、右邊參考編碼器。 |
+| GVC1D 實際位元流驗證 | [QP 7 完整位元流的實測紀錄](experiment/summary.csv)與下方的位元流說明。此處比較同次 GVC1D 編碼的估計碼率與實際檔案大小。 |
+| 延伸實驗 | [Potential improvement](potential_improvement/README.md)包含 FourPeople 固定海報補丁、三片全畫面紋理側流、三片自動選區和全畫面等預算對照，以及程式、重跑指令與數據。這些補強實驗使用自己的 QP 7 基準，表中的側流碼率為額外開銷。 |
+
+QP 4 比較表與展示影片取自[團隊簡報資料的版本 7e872a1](https://github.com/harry0816web/NYCU-VC-FinalProject-Slides/tree/7e872a1c504445910dbed6b231f47e71e10024ce/sources)。助教提供的原始測試 YUV、HM/VTM 執行檔與設定依下方目錄配置取得，模型權重依下方指令下載。
+
 ## 環境與權重
 
 硬體為 Linux x86-64、RTX 5090，使用 final_4 的 Python 3.11、PyTorch 2.11.0 和 CUDA 13.0 wheel。準備支援 CUDA 13 的 NVIDIA 驅動、Git、FFmpeg、g++ 和 conda。下列套件清單用於推論與評估。
@@ -65,7 +76,7 @@ ffmpeg -i 720p50_mobcal_ter.y4m -vf 'trim=start_frame=10:end_frame=130' -frames:
 bash scripts/run_class_c.sh
 ```
 
-腳本先用 SHA-256 驗證 YUV，跑 GVC1D 的 QP 0、2、4、7 畫質和估計 bpp，再寫出 QP 7 的三支位元流，最後在 CPU 跑 HM/VTM 的整數 QP 搜尋及第二輪微調。它重用已有的兩個 GVC1D 結果目錄；若前次中斷，請將未完成的結果目錄改名後再執行。HM/VTM 依歷次報告的做法匹配 **GVC1D QP 7 的估計碼率**。在 `results/class_c_refined/summary.csv` 可查 MS-SSIM、LPIPS 與實際 HM/VTM 碼率。HM/VTM 的執行時間依 CPU 而異。
+腳本先用 SHA-256 驗證 YUV，跑 GVC1D 的 QP 0、2、4、7 畫質和估計 bpp，再寫出 QP 7 的三支位元流，最後在 CPU 跑 HM/VTM 的整數 QP 搜尋及第二輪微調。它重用已有的兩個 GVC1D 結果目錄；若前次中斷，請將未完成的結果目錄改名後再執行。HM/VTM 依歷次報告的做法匹配 **GVC1D QP 7 的估計碼率**。在 `results/class_c_refined/summary.csv` 可查 MS-SSIM、LPIPS 與實際 HM/VTM 碼率。HM/VTM 的執行時間依 CPU 而異。 傳入 `4` 可改用正式展示的 QP 4 估計碼率作為 HM/VTM 目標；GVC1D 實際位元流驗證固定在 QP 7。兩種設定的 HM/VTM 結果寫進各自的目錄。
 
 若只要驗證 GVC1D 實際 bitrate，可直接執行以下指令，只需權重、三個熵編碼擴充與 test 資料夾。每次指定新的輸出目錄。
 
