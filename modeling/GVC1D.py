@@ -159,46 +159,38 @@ class GVC1D(BaseModel, PyTorchModelHubMixin):
         decoded, feature = self.decoder(z_quantized, cond, fa_idx=fa_idx, long_term_feature=long_term_feature, stack_shape=stack_shape)
         return decoded, feature
 
-    def frame_memory(self, dpb, patches):
+    def forward_one_frame(self, x, dpb, qp, fa_idx=0):
+        # get long_term_feature
+        B, _, H, W = x.size()
         if self.config.model.memory.get('use_memory', False):
             if dpb['long_term_mem'] is None:
-                long_term_mem = self.long_term_feature_extractor.get_init_hidden_tokens(patches)
+                nums_memory = B * H *W //(256*256)
+                long_term_mem=self.long_term_feature_extractor.get_init_hidden_tokens(nums_memory)
             else:
                 long_term_mem=dpb['long_term_mem']
             long_term_feature = self.long_term_feature_extractor.get_feature(long_term_mem)
         else:
             long_term_feature = None
             long_term_mem = None
-        return long_term_mem, long_term_feature
-
-    def reconstruct_frame(self, x_hat, dpb, fa_idx, long_term_mem, long_term_feature, stack_shape):
-        if self.config.model.memory.get('use_memory', False):
-            long_term_mem = self.long_term_feature_extractor.update_feature(x_hat.squeeze(2).permute(0,2,1), long_term_mem)
-        x_hat, feature = self.decode(x_hat, cond=dpb, fa_idx=fa_idx,
-                                     long_term_feature=long_term_feature, stack_shape=stack_shape)
-        return {"ref_frame": x_hat, "ref_feature": feature, "long_term_mem": long_term_mem}
-
-    def decompress_frame(self, payload, dpb, qp, fa_idx, stack_shape):
-        long_term_mem, long_term_feature = self.frame_memory(dpb, stack_shape[0] * stack_shape[1])
-        latent = self.codec_model.read_bitstream(payload, dpb, qp, fa_idx, long_term_feature, stack_shape)
-        return self.reconstruct_frame(latent, dpb, fa_idx, long_term_mem, long_term_feature, stack_shape)
-
-    def forward_one_frame(self, x, dpb, qp, fa_idx=0, write_bitstream=False):
-        B, _, H, W = x.size()
-        long_term_mem, long_term_feature = self.frame_memory(dpb, B * H * W // (256 * 256))
         # Tatitok encode
         x, stack_shape, kl_result_dict = self.encode(x, cond=dpb, fa_idx=fa_idx, long_term_feature=long_term_feature)
         # ------------codec part------------
         if self.config.model.hyperprior.get('use_hyperprior', False):
-            x_hat, codec_dic = self.codec_model(x, dpb, qp, H, W, fa_idx, long_term_feature,
-                                               stack_shape=stack_shape, write_bitstream=write_bitstream)
+            x_hat, codec_dic = self.codec_model(x, dpb, qp, H, W, fa_idx, long_term_feature, stack_shape=stack_shape)
         else:
             x_hat = x
             codec_dic = {}
-        decoded = self.reconstruct_frame(x_hat, dpb, fa_idx, long_term_mem, long_term_feature, stack_shape)
+        if self.config.model.memory.get('use_memory', False):
+            long_term_mem = self.long_term_feature_extractor.update_feature(x_hat.squeeze(2).permute(0,2,1), long_term_mem)
+        # ------------codec part------------
+        x_hat,feature = self.decode(x_hat, cond=dpb, fa_idx=fa_idx, long_term_feature=long_term_feature, stack_shape=stack_shape)
         codec_dic['kl_result_dict'] = kl_result_dict
-        codec_dic['x_hat'] = decoded["ref_frame"]
-        codec_dic['dpb'] = decoded
+        codec_dic['x_hat'] = x_hat
+        codec_dic['dpb'] = {
+            "ref_frame": x_hat,
+            "ref_feature": feature,
+            "long_term_mem": long_term_mem,
+        }
         return codec_dic
 
     def customize_task(self, task):

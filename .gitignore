@@ -1,4 +1,6 @@
 *.log
+.DS_Store
+/Provided Codec/*/src/
 __pycache__/
 *.py[cod]
 *.pth

@@ -1,106 +1,115 @@
-# GVC1D、HEVC 與 VVC 實驗重現
+# GVC1D 視訊壓縮實驗
 
-本專案用三支 720p 影片各 120 幀測試 GVC1D。QP 7 的實際碼率由完整位元流計算，三支按片長加權為 **447.06 kbps**，同次推論的熵估計為 **442.79 kbps**。以下指令從 clone 下來的 repo 根目錄執行。
+本專案使用 GVC1D 壓縮 Mobcal、ParkRun 與 FourPeople 三支 720p 影片，比較 GVC1D QP 4、HEVC 與 VVC 的畫質，並以 GVC1D QP 7 評估紋理補強。每支影片各取 120 幀。每支 demo 左側為 GVC1D QP 4，右側為 VVC。[三支展示影片](demo/) · [GVC1D 重建影片](reconstructions/)
 
-## 環境與權重
+**模型**　GVC1D 32×16（32 個 token，每個 16 維），搭配 DLF 首幀編碼器。
 
-硬體為 Linux x86-64、RTX 5090，使用 final_4 的 Python 3.11、PyTorch 2.11.0 和 CUDA 13.0 wheel。準備支援 CUDA 13 的 NVIDIA 驅動、Git、FFmpeg、g++ 和 conda。下列套件清單用於推論與評估。
+**論文與程式版本**　*Generative Video Compression with One-Dimensional Latent Representation*，CVPR 2026。[論文專案](https://gvc1d.github.io/) · [官方程式碼，版本 efdff79](https://github.com/GVC1D/GVC1D/tree/efdff79)
+
+## 安裝
+
+以下指令從本專案根目錄執行。實驗環境為 Linux x86-64、RTX 5090、Python 3.11.14 與 CUDA 13.0 版 PyTorch。請準備支援 CUDA 13 的 NVIDIA 驅動、Conda、Git、CMake 與 C++ 編譯器。
+
+在 Ubuntu 或 Debian 上，請手動安裝 FFmpeg。實驗會用到 `drawtext`、`libx264` 和 `libx264rgb`。
 
 ```bash
-git clone https://github.com/harry0816web/NYCU-Video-Compression-Final-Project.git GVC1D
-cd GVC1D
-conda create -n final_4 python=3.11 -y
-conda activate final_4
+sudo apt install ffmpeg
+```
+
+首次安裝時，建立並手動啟用 `gvc1d` 環境，再安裝 Python 套件。
+
+```bash
+conda create -n gvc1d python=3.11.14 pip -y
+conda activate gvc1d
 python -m pip install torch==2.11.0 torchvision==0.26.0 --index-url https://download.pytorch.org/whl/cu130
 python -m pip install -r experiment/requirements.txt
-export LD_LIBRARY_PATH="$CONDA_PREFIX/lib/python3.11/site-packages/nvidia/cu13/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
-
-hf download jacob-zzh/GVC1D --include 'ckpts/32x16/*' 'ckpts/I_frame/DLF.ckpt' --local-dir .
-git clone https://github.com/microsoft/DCVC.git ../DCVC
-git -C ../DCVC checkout cbdae87a5445114cdc7f48816da63ea80bdeac40
-bash scripts/build_experiment_coders.sh ../DCVC
 ```
 
-載入器讀取 `ckpts/32x16/config.yaml`、`ckpts/32x16/pytorch_model.bin` 及 `ckpts/I_frame/DLF.ckpt`。第一次計算畫質指標時，torchvision 等套件也會下載評估模型。建置腳本從 DCVC-RT 編譯後續幀的 rANS，從 DCVC-FM 編譯首幀的 rANS 和 CDF 轉換函式，產物放在 `ckpts/bitstream_extensions/`。FM 的 C++ 型別在編譯時改名，讓兩套 Python 擴充能在同一程序載入。[原作者權重](https://huggingface.co/jacob-zzh/GVC1D/tree/main/ckpts)
+環境已安裝時，每次開啟新的終端機，執行 `conda activate gvc1d` 即可開始使用。實驗腳本預設從 `PATH` 尋找 `ffmpeg`，也可以用 `FFMPEG` 指定執行檔。套件版本見 [實驗環境](experiment/requirements.txt)，原論文的套件清單見 [requirements.txt](requirements.txt)。
 
-## 助教的 Provided Codec 和測試影片怎麼放
+## 權重
 
-將助教提供的資料夾解壓在 repo **旁邊**。Linux 上請保留大小寫及空格。依助教套件的說明編譯 HM 18.0 與 VTM 24.0 Release，把四支 Linux 執行檔複製或軟連結到圖中的 bin 名稱，並保留執行權限。助教提供的 cfg 和參考 RD CSV 放在原相對位置。
-
-```text
-工作目錄/
-├── GVC1D/                          ← clone 的 repo，從這裡執行
-│   ├── Exp.md
-│   ├── ckpts/
-│   └── experiment/metadata.csv
-├── test/
-│   ├── metadata.csv
-│   ├── TestSeq1.yuv                ← Mobcal，50 fps
-│   ├── TestSeq2.yuv                ← ParkRun，50 fps
-│   └── TestSeq3.yuv                ← FourPeople，60 fps
-└── Provided Codec/
-    ├── HEVC Reference Encoders/
-    │   ├── bin/{TAppEncoderStatic,TAppDecoderStatic}
-    │   └── cfg/{encoder_lowdelay_main10.cfg,TestSeq1.cfg,TestSeq2.cfg,TestSeq3.cfg}
-    ├── VVC Reference Encoders/
-    │   ├── bin/{EncoderAppStatic,DecoderAppStatic}
-    │   └── cfg/{encoder_lowdelay_vtm.cfg,TestSeq1.cfg,TestSeq2.cfg,TestSeq3.cfg}
-    └── Reference RD Data/reference_rd_data.csv
-```
-
-建立 `../test/`，將三個 8-bit planar I420 檔案放進去，再複製規格表。每檔 165,888,000 bytes。如果從原始 Y4M 準備資料，來源 URL 在規格表的 source_url 欄，請擷取第 10 到 129 幀（從 0 起算）。例如對第一支下載好的來源執行：
-
-```bash
-mkdir -p ../test
-cp experiment/metadata.csv ../test/
-# 已有上述三個 YUV 時，跳過這條轉檔指令
-ffmpeg -i 720p50_mobcal_ter.y4m -vf 'trim=start_frame=10:end_frame=130' -frames:v 120 -pix_fmt yuv420p -f rawvideo ../test/TestSeq1.yuv
-```
-
-## 執行
-
-資料、權重、執行檔都就位後，從 repo 根目錄執行完整實驗：
-
-```bash
-bash scripts/run_class_c.sh
-```
-
-腳本先用 SHA-256 驗證 YUV，跑 GVC1D 的 QP 0、2、4、7 畫質和估計 bpp，再寫出 QP 7 的三支位元流，最後在 CPU 跑 HM/VTM 的整數 QP 搜尋及第二輪微調。它重用已有的兩個 GVC1D 結果目錄；若前次中斷，請將未完成的結果目錄改名後再執行。HM/VTM 依歷次報告的做法匹配 **GVC1D QP 7 的估計碼率**。在 `results/class_c_refined/summary.csv` 可查 MS-SSIM、LPIPS 與實際 HM/VTM 碼率。HM/VTM 的執行時間依 CPU 而異。
-
-主實驗完成後，請依 [Potential Improvement 重跑說明](potential_improvement/README.md) 另外執行紋理補強實驗，可沿用主實驗產生的 GVC1D QP 7 重建影格。
-
-若只要驗證 GVC1D 實際 bitrate，可直接執行以下指令，只需權重、三個熵編碼擴充與 test 資料夾。每次指定新的輸出目錄。
-
-```bash
-python evaluate_bitstream.py --sequence TestSeq1 --frames 3 --output-dir results/smoke_qp7
-python evaluate_bitstream.py --output-dir results/qp7_actual
-```
-
-## 相對上游 efdff79 的實驗腳本修改
-
-| 檔案 | 修改及用途 |
+| 用途 | 檔案 |
 |---|---|
-| test.py | 抽出可共用的模型與權重載入流程。位元流測試可跳過畫質模型，影片輸出接受來源 fps。 |
-| evaluate_yuv.py | 讀 metadata 與 YUV，按 BT.709 limited-range 轉 RGB，以邊界像素將高度 720 補至 768。沿用原測試迴圈裁回原尺寸評估並匯出逐幀重建與摘要。 |
-| modeling/GVC1D.py | 抽出記憶狀態與重建更新，新增從後續幀 payload 重建的入口，編碼端和解碼端都由先前的重建更新參考狀態。 |
-| modeling/entropy/video_model.py | 保留估計 bpp，在指定寫檔時將各 patch 的量化 hyperprior 和按 token 順序排列的 latent 殘差交給 rANS；解碼時依序還原。 |
-| modeling/entropy/entropy_models.py、modeling/dlf/src/entropy/entropy_models.py | 支援載入配合執行環境編譯的後續幀及 DLF 熵編碼擴充。 |
-| evaluate_bitstream.py | 首幀每兩個 12-bit codebook 索引打包成 3 bytes，另存 DLF 特徵尺寸與熵編碼資料。寫入整支影片後重新從檔案解碼，逐幀比對重建張量 SHA-256。 |
-| evaluate_class_c.py | 根據助教的參考 RD 資料選初始 QP，呼叫 HM/VTM 編解碼，按完整檔案大小匹配碼率，計算畫質並輸出並排展示影片。 |
-| scripts/build_experiment_coders.sh、scripts/run_class_c.sh | 依目前 Python 建置三個擴充，並按上方資料夾配置串起兩輪比較。 |
+| GVC1D 後續幀 | `ckpts/32x16/config.yaml`、`ckpts/32x16/pytorch_model.bin` |
+| DLF 首幀 | `ckpts/I_frame/DLF.ckpt`，設定檔隨附於 `modeling/dlf/codec_sq_fixbpp_for_test.yaml` |
+| LPIPS | Torch Hub 的 `alexnet-owt-7be5be79.pth`，搭配 lpips 套件內的 `weights/v0.1/alex.pth` |
+| DISTS | Torch Hub 的 `vgg16-397923af.pth`，搭配 DISTS_pytorch 安裝於 `$CONDA_PREFIX/weights.pt` 的權重 |
 
-## 位元流與結果
+GVC1D 與 DLF 權重合計約 17.2 GB，兩個評估網路另需約 0.8 GB。下列指令將評估網路存入 `ckpts/torch/hub/checkpoints/`。[作者提供的模型權重](https://huggingface.co/jacob-zzh/GVC1D/tree/e3423d0780d43aa444ab0b0815aec8fcfd1831b1/ckpts)
 
-實測與 HM 的 `.bin` 採相同算法：讀取寫完的 `.gvc` 檔案大小一次，**kbps = 檔案 bytes × 8 ÷ 片長（秒）÷ 1000**。模型估計的 bits 只用來比較。權重和碼本由兩端共用，參考幀由解碼器重建，三者都不占檔案空間。
+```bash
+hf download jacob-zzh/GVC1D --revision e3423d0780d43aa444ab0b0815aec8fcfd1831b1 \
+  --include 'ckpts/32x16/config.yaml' 'ckpts/32x16/pytorch_model.bin' 'ckpts/I_frame/DLF.ckpt' --local-dir .
+export TORCH_HOME="$PWD/ckpts/torch"
+python -c 'from torchvision.models import AlexNet_Weights, VGG16_Weights; AlexNet_Weights.IMAGENET1K_V1.get_state_dict(check_hash=True); VGG16_Weights.IMAGENET1K_V1.get_state_dict(check_hash=True)'
+```
 
-以 Mobcal 為例，逐段讀回得到 **21 + 480 + 1,942 + 116,049 = 118,492 bytes**。依序為檔頭、120 個幀長度欄位（每個 4 bytes）、首幀資料（特徵尺寸、12-bit 碼本索引、壓縮特徵），以及後續 119 幀的 rANS 資料（含 hyperprior `z_hat` 和 latent 殘差 `y_q`）。片長為 120 ÷ 50 = 2.4 秒，因此實測為 **394.97 kbps**。
+## 測試影片與參考編碼器
 
-三支影片逐段加總都等於檔案大小，沒有重複計數。每支的固定封裝共 **505 bytes**（21-byte 檔頭、480-byte 幀長度、已含在首幀內的 4-byte 特徵尺寸）。以 Mobcal 而言，實測比估計高 4.15 kbps，其中 1.68 kbps 來自固定封裝，其餘 2.47 kbps 是實際編碼資料長度與模型估計的差額。
+將三個課程 YUV 放在專案旁的 `../test/`，並執行 `cp experiment/metadata.csv ../test/`。三片均為 1280×720、8-bit I420，每檔 165,888,000 bytes。若從原始 Y4M 製作，請取從 0 起算的第 10 至 129 幀。[來源與影格規格](experiment/metadata.csv)
 
-| 影片（各 120 幀） | 完整 bytes | 同次估計 kbps | 實測 kbps | 差異 |
-|---|---:|---:|---:|---:|
-| Mobcal | 118,492 | 390.82 | 394.97 | +1.06% |
-| ParkRun | 148,653 | 491.34 | 495.51 | +0.85% |
-| FourPeople | 112,857 | 446.88 | 451.43 | +1.02% |
+主實驗使用 `Provided Codec/` 內的 Low-Delay B 設定。HM 18.0 可使用隨附的建置腳本。VTM 24.0 在 Linux 以 Release 模式建置後，將 encoder 與 decoder 的路徑傳給主腳本。以下以 Bash 執行。
 
-360 幀從位元流解碼的結果均與同次編碼端重建逐位元一致。從碼本索引還原的首幀與舊 DLF 直接推論存在數值差異，三支影片在 0–1 RGB 的最大絕對差依序為 0.0074、0.0144、0.0071。各欄位的完整精度與驗證幀數見[實測 CSV](experiment/summary.csv)。
+```bash
+bash "Provided Codec/HEVC Reference Encoders/build_hm.sh"
+git clone --depth 1 --branch VTM-24.0 https://vcgit.hhi.fraunhofer.de/jvet/VVCSoftware_VTM.git ../VTM-24.0
+cmake -S ../VTM-24.0 -B ../VTM-24.0/build -DCMAKE_BUILD_TYPE=Release
+cmake --build ../VTM-24.0/build --config Release --target EncoderApp DecoderApp -j4
+export VTM_ENCODER="$(find "$PWD/../VTM-24.0/bin" -type f \( -name EncoderApp -o -name EncoderAppStatic \) -executable -print -quit)"
+export VTM_DECODER="$(find "$PWD/../VTM-24.0/bin" -type f \( -name DecoderApp -o -name DecoderAppStatic \) -executable -print -quit)"
+```
+
+若已有編譯好的執行檔，可直接設定 `HM_ENCODER`、`HM_DECODER`、`VTM_ENCODER`、`VTM_DECODER`。預設路徑為 `Provided Codec/HEVC Reference Encoders/bin/{TAppEncoder,TAppDecoder}` 與 `Provided Codec/VVC Reference Encoders/bin/{EncoderAppStatic,DecoderAppStatic}`。
+
+## 實驗一　GVC1D、HEVC 與 VVC
+
+```bash
+bash scripts/run_exp.sh
+```
+
+| 序列 | fps | GVC1D QP | HEVC QP | VVC QP | Demo |
+|---|---:|---:|---|---:|---|
+| TestSeq1 · Mobcal | 50 | 4 | 40，QPIncrementFrame=74 | 39 | [重建](reconstructions/TestSeq1_GVC1D_QP4.mp4) · [對照 VVC](demo/TestSeq1_GVC1D_vs_VVC.mp4) |
+| TestSeq2 · ParkRun | 50 | 4 | 50 | 48 | [重建](reconstructions/TestSeq2_GVC1D_QP4.mp4) · [對照 VVC](demo/TestSeq2_GVC1D_vs_VVC.mp4) |
+| TestSeq3 · FourPeople | 60 | 4 | 38，QPIncrementFrame=77 | 37 | [重建](reconstructions/TestSeq3_GVC1D_QP4.mp4) · [對照 VVC](demo/TestSeq3_GVC1D_vs_VVC.mp4) |
+
+腳本依上表設定逐片編解碼，計算 bitrate（kbps）、MS-SSIM 和 LPIPS。輸出位於 `results/exp-qp4/`，包括 `summary.csv`、三支重建影片與三支並排影片。MS-SSIM 越高、LPIPS 越低，代表該指標下的重建越接近原片。[本次提交的實驗數據](experiment/summary.csv)
+
+預設從 `results/test_yuv_120frames/` 讀取 QP 4 重建，首次執行時會建立此目錄並產生重建。若已有本次實驗的 HM／VTM 解碼結果，可用下列指令直接重算畫質與產生影片。
+
+```bash
+REFERENCE_DIR=results/class_c_qp4/refined OUTPUT_DIR=results/qp4-rescore bash scripts/run_exp.sh
+```
+
+## 實驗二　QP 7 紋理補強
+
+```bash
+bash scripts/run_improvement.sh
+```
+
+以 QP 7 重建為基準，先對三支影片比較全畫面與自動選區補強，再測試 FourPeople 海報的固定區域補丁。腳本優先使用 `results/test_yuv_120frames/` 的 QP 7 影格，首次產生的影格存入本輪輸出目錄的 `reconstruction/`。已有 QP 7 PNG 時，補強只需要 CPU、NumPy、Pillow 與 FFmpeg。[方法與結果](potential_improvement/README.md)
+
+`results/improvement-qp7/adaptive_nano4.csv` 收錄三片的 24 組比較。`poster/sidecar.csv` 和 `poster/sidecar-poster.png` 分別列出海報區 PSNR 與同幀裁切對照。
+
+兩個入口皆接受 `INPUT_DIR`、`RECON_DIR`、`OUTPUT_DIR` 和 `FFMPEG`。重跑時將 `OUTPUT_DIR` 指向新的目錄。
+
+## 單部影片 QP 7 測試
+
+以 GVC1D QP 7 壓縮任一支 8-bit I420（yuv420p）YUV 影片，並計算 bitrate、MS-SSIM 和 LPIPS。YUV 沒有檔頭，因此須自行提供寬、高與 fps；總幀數由檔案大小推算。
+
+```bash
+bash scripts/run_single_inference.sh VIDEO.yuv WIDTH HEIGHT FPS [OUTPUT_DIR]
+bash scripts/run_single_inference.sh ~/my_video.yuv 1280 720 30
+```
+
+`FPS` 可寫成 `30` 或 `30000/1001`。省略 `OUTPUT_DIR` 時，輸出至 `results/single-<檔名>-qp7/`。輸出目錄必須尚未存在。可選環境變數：`FRAMES` 只壓縮前 N 幀，可用於試跑；`GPU` 指定顯示卡，預設 0；`FFMPEG` 指定須支援 `libx264` 的 ffmpeg。
+
+| 輸出 | 內容 |
+|---|---|
+| `<檔名>_GVC1D_QP7.mp4` | 重建影片，H.264 CRF 15，BT.709 |
+| `result.csv` | 整片平均 bpp、bitrate（kbps）、MS-SSIM、LPIPS |
+| `per_frame.csv` | 逐幀 bpp、bitrate、MS-SSIM、LPIPS |
+| `work/` | 重建與原始 PNG 影格及中間檔 |
+
+推論設定與實驗一相同：第一幀使用 DLF，後續幀使用 GVC1D FP16，每 32 幀重置一次時序記憶。MS-SSIM 與 LPIPS（AlexNet）以 8-bit 重建影格對照原片計算，算法與實驗一的 `summary.csv` 相同。Bitrate 由模型 entropy model 估算的 bpp 換算：bpp × 寬 × 高 × fps ÷ 1000，並未實際寫出 bitstream。整段影片會一次載入 GPU，若影片很長或解析度很高，請以 `FRAMES` 限制幀數。寬與高均須為大於 160 的偶數。

@@ -52,7 +52,7 @@ def main():
     if args.recon_dir is None:
         subprocess.run(
             [sys.executable, str(gvc / "evaluate_yuv.py"), "--input-dir", str(inputs),
-             "--output-dir", str(recon), "--frames", str(FRAMES), "--qps", "7"],
+             "--output-dir", str(recon), "--frames", str(FRAMES), "--qps", "7", "--ffmpeg", args.ffmpeg],
             cwd=gvc, check=True,
         )
     rows = []

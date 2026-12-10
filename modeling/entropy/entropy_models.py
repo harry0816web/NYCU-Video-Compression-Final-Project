@@ -13,23 +13,13 @@ class EntropyCoder():
     def __init__(self):
         super().__init__()
 
-        try:
-            from .MLCodec_rans import RansEncoder, RansDecoder
-        except ModuleNotFoundError as error:
-            if error.name != f"{__package__}.MLCodec_rans":
-                raise
-            from MLCodec_extensions_cpp import RansEncoder, RansDecoder
+        from .MLCodec_rans import RansEncoder, RansDecoder  # pylint: disable=E0401
         self.encoder = RansEncoder()
         self.decoder = RansDecoder()
 
     @staticmethod
     def pmf_to_quantized_cdf(pmf, precision=16):
-        try:
-            from .MLCodec_CXX import pmf_to_quantized_cdf as _pmf_to_cdf
-        except ModuleNotFoundError as error:
-            if error.name != f"{__package__}.MLCodec_CXX":
-                raise
-            from MLCodec_extensions_cpp import pmf_to_quantized_cdf as _pmf_to_cdf
+        from .MLCodec_CXX import pmf_to_quantized_cdf as _pmf_to_cdf  # pylint: disable=E0401
         cdf = _pmf_to_cdf(pmf.tolist(), precision)
         cdf = torch.IntTensor(cdf)
         return cdf

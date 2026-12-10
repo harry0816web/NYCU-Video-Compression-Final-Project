@@ -1,0 +1,4 @@
+HEVC reference software : HM 18.0
+source                  : https://vcgit.hhi.fraunhofer.de/jvet/HM.git
+git tag / commit        : HM-18.0 / fb4486d5ab5d0cd3b6a71659c7d5eb4509f2a4ce
+compiler                : g++ (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0

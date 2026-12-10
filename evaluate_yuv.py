@@ -13,7 +13,7 @@ import torch.nn.functional as F
 from test import init_func, load_test_models, round_up_to_256, test
 
 
-def read_clip(source, row, frames):
+def read_clip(source, row, frames, ffmpeg="ffmpeg"):
     width, height = int(row["width"]), int(row["height"])
     path = source / row["file"]
     if row["pix_fmt"] != "yuv420p" or int(row["bit_depth"]) != 8:
@@ -21,7 +21,7 @@ def read_clip(source, row, frames):
     if path.stat().st_size != width * height * 3 // 2 * int(row["frames"]):
         raise ValueError(f"Unexpected raw video length for {path}")
     raw = subprocess.check_output([
-        "ffmpeg", "-v", "error", "-f", "rawvideo", "-pixel_format", "yuv420p",
+        ffmpeg, "-v", "error", "-f", "rawvideo", "-pixel_format", "yuv420p",
         "-video_size", f"{width}x{height}", "-i", str(path), "-frames:v", str(frames),
         "-vf", "scale=in_color_matrix=bt709:in_range=tv:out_range=pc",
         "-pix_fmt", "rgb24", "-f", "rawvideo", "pipe:1",
@@ -37,6 +37,7 @@ def main():
     repo = Path(__file__).resolve().parent
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--input-dir", type=Path, default=repo.parent / "test")
+    parser.add_argument("--ffmpeg", default="ffmpeg")
     parser.add_argument("--output-dir", type=Path, required=True, help="New run directory")
     parser.add_argument("--sequence", help="Select a single sequence from metadata.csv")
     parser.add_argument("--frames", type=int, help="Limit frames for a smoke test")
@@ -68,7 +69,7 @@ def main():
         fps = int(row["fps_num"]) / int(row["fps_den"])
         frames = args.frames or int(row["frames"])
         print(f"{name}: {frames} frames, {width}x{height}, {fps:g} fps", flush=True)
-        clip = read_clip(source, row, frames)
+        clip = read_clip(source, row, frames, args.ffmpeg)
         test({
             **model_options,
             "dataset_loader": [clip], "dataset_name": name,

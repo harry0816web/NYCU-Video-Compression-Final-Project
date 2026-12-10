@@ -51,7 +51,7 @@ def save_btchw_tensor_as_grid(tensor, save_path):
     img.save(save_path)
 
 @ torch.no_grad()
-def load_test_models(opt, *, with_metrics=True):
+def load_test_models(opt):
     DEVICE = f"cuda:{opt['gpu']}" if opt["gpu"] >= 0 else "cpu"
     use_fp16 = opt.get("use_fp16", True) 
 
@@ -80,7 +80,7 @@ def load_test_models(opt, *, with_metrics=True):
     I_frame_codec.to(DEVICE).eval()
 
     # quality model
-    quality_model = VideoMetric_test().to(DEVICE).eval() if with_metrics else None
+    quality_model = VideoMetric_test().to(DEVICE).eval()
     return model, I_frame_codec, quality_model
 
 

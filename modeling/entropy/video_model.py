@@ -320,42 +320,7 @@ class Compressive_bottleneck(CompressionModel):
         x_hat = self.recon_generation_net(feature, q_recon)
         return x_hat, feature
 
-    def get_context(self, dpb, index, fa_idx, long_term_feature, stack_shape):
-        feature = self.apply_feature_adaptor(dpb, fa_idx, stack_shape)
-        q_feature = torch.index_select(self.q_feature, 0, index)
-        return self.feature_extractor(feature, long_term_feature, q_feature)
-
-    def write_bitstream(self, z_hat, y_q, scales, qp):
-        if z_hat.min().item() < -128 or z_hat.max().item() > 127:
-            raise ValueError("Hyperprior symbols exceed the entropy coder's int8 range")
-        coder = self.entropy_coder
-        coder.reset()
-        for patch in z_hat.split(1):
-            self.bit_estimator_z.encode_z(patch, qp)
-        for i in range(y_q.shape[-1]):
-            self.gaussian_encoder.encode_y(y_q[..., i:i+1], scales[..., i:i+1].clone())
-        coder.flush()
-        return coder.get_encoded_stream()
-
-    def read_bitstream(self, payload, dpb, qp, fa_idx, long_term_feature, stack_shape):
-        patches = stack_shape[0] * stack_shape[1]
-        device, dtype = self.q_decoder.device, self.q_decoder.dtype
-        index = self.get_index_tensor([qp] * patches, device)
-        ctx, ctx_t = self.get_context(dpb, index, fa_idx, long_term_feature, stack_shape)
-        self.entropy_coder.set_stream(payload)
-        hyper_shape = (1, self.hyper_encoder.positional_embedding.shape[-1] // 8)
-        z_patches = []
-        for _ in range(patches):
-            self.bit_estimator_z.decode_z(hyper_shape, qp)
-            z_patches.append(self.bit_estimator_z.get_z(hyper_shape, device, dtype))
-        params = self.res_prior_param_decoder(torch.cat(z_patches), ctx_t)
-        y_hat = self.decompress_AR_prior(params, self.y_spatial_prior_reduction, self.y_spatial_prior)
-        q_decoder = torch.index_select(self.q_decoder, 0, index)
-        q_recon = torch.index_select(self.q_recon, 0, index)
-        return self.get_recon_and_feature(y_hat, ctx, q_decoder, q_recon)[0]
-
-    def forward_one_frame(self, x, dpb, qp, H, W, fa_idx, long_term_feature, stack_shape,
-                          write_bitstream=False):
+    def forward_one_frame(self, x, dpb, qp, H, W, fa_idx, long_term_feature, stack_shape):
         assert x.shape[2]==1, "not fake 2d input, please check the input shape"
         pixel_num = H * W
         pixel_num_patch = 256 * 256
@@ -366,9 +331,11 @@ class Compressive_bottleneck(CompressionModel):
         index = self.get_index_tensor(qp, device)
         q_encoder = torch.index_select(self.q_encoder, 0, index)
         q_decoder = torch.index_select(self.q_decoder, 0, index)
+        q_feature = torch.index_select(self.q_feature, 0, index)
         q_recon = torch.index_select(self.q_recon, 0, index)
 
-        ctx, ctx_t = self.get_context(dpb, index, fa_idx, long_term_feature, stack_shape)
+        feature = self.apply_feature_adaptor(dpb, fa_idx, stack_shape)
+        ctx, ctx_t = self.feature_extractor(feature, long_term_feature, q_feature)
 
         y = self.encoder(x, ctx, q_encoder)
         z = self.hyper_encoder(y)
@@ -408,7 +375,7 @@ class Compressive_bottleneck(CompressionModel):
         bpp_z_q = rearrange(bpp_z_q, '(B nH nW) -> B nH nW', nH=nH, nW=nW).contiguous().mean(dim=(1, 2))
         bpp_q = bppy_q + bpp_z_q
 
-        result = {"bpp_y": bpp_y,
+        return x_hat, {"bpp_y": bpp_y,
                 "bpp_z": bpp_z,
                 "bpp": bpp,
                 "bpp_q": bpp_q,
@@ -418,16 +385,9 @@ class Compressive_bottleneck(CompressionModel):
                 "bit_y": bit_y,
                 "bit_z": bit_z,
                 }
-        if write_bitstream:
-            if self.training or len(qp) != patch_num:
-                raise ValueError("Bitstream encoding requires eval mode and one frame")
-            result["bitstream"] = self.write_bitstream(z_hat, y_q, scales_hat, qp[0])
-        return x_hat, result
 
-    def forward(self, x, dpb, qp, H, W, fa_idx=0, long_term_feature=None, stack_shape=None,
-                write_bitstream=False):
-        return self.forward_one_frame(x, dpb, qp, H, W, fa_idx, long_term_feature, stack_shape,
-                                      write_bitstream=write_bitstream)
+    def forward(self, x, dpb, qp, H, W, fa_idx=0, long_term_feature=None, stack_shape=None):
+        return self.forward_one_frame(x, dpb, qp, H, W, fa_idx, long_term_feature, stack_shape)
 
 if __name__ == "__main__":
     model = Compressive_bottleneck()
