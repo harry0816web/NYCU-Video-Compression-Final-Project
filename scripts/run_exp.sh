@@ -26,4 +26,4 @@ if [[ ! -e "$recon" ]]; then
 fi
 python evaluate_class_c.py --input-dir "$source_dir" --recon-dir "$recon" --output-dir "$output" \
     --hm "$hm_enc" "$hm_dec" "$hm/cfg/encoder_lowdelay_main10.cfg" \
-    --vtm "$vtm_enc" "$vtm_dec" "$vtm/cfg/encoder_lowdelay_vtm.cfg" --ffmpeg "$ffmpeg" "${opts[@]}"
+    --vtm "$vtm_enc" "$vtm_dec" "$vtm/cfg/encoder_lowdelay_vtm.cfg" --ffmpeg "$ffmpeg" --workers "${WORKERS:-6}" "${opts[@]}"

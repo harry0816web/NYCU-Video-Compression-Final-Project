@@ -1,5 +1,6 @@
 """Compare GVC1D QP 4 with HM and VTM Low-Delay B."""
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 import csv
 import math
 import os
@@ -140,7 +141,11 @@ def main():
     parser.add_argument("--reference-dir", type=Path, help="Existing QP 4 refined results")
     parser.add_argument("--output-dir", type=Path, required=True)
     parser.add_argument("--ffmpeg", default="ffmpeg")
+    parser.add_argument("--workers", type=int, default=6,
+                        help="HM/VTM encodes to run at once (each uses one CPU core)")
     args = parser.parse_args()
+    if args.workers < 1:
+        parser.error("--workers must be at least 1")
     source, gvc, output = args.input_dir, args.recon_dir, args.output_dir
     with (source / "metadata.csv").open() as stream:
         rows = list(csv.DictReader(stream))
@@ -162,6 +167,28 @@ def main():
     torch.set_num_threads(min(4, os.cpu_count() or 1))
     model = lpips.LPIPS(net="alex").cpu().eval()
     records = []
+    coded, pool = {}, None
+    if not args.reference_dir:
+        # HM and VTM are single-threaded CPU programs: encode in parallel, score in order afterwards.
+        pool = ThreadPoolExecutor(max_workers=args.workers)
+        for row in rows:
+            hm_qp, increment, vtm_qp = SETTINGS[row["sequence"]]
+            for name, paths, qp, switch in (("HEVC", args.hm, hm_qp, increment), ("VVC", args.vtm, vtm_qp, None)):
+                coded[row["sequence"], name] = pool.submit(
+                    reference_codec, row, source, output, name, paths, qp, switch)
+        print(f"Encoding {len(coded)} HM/VTM runs with {args.workers} workers", flush=True)
+    try:
+        _score_all(args, rows, gvc, recons, source, output, model, records, coded)
+    finally:
+        if pool:
+            pool.shutdown(cancel_futures=True)
+    with (output / "summary.csv").open("w", newline="") as stream:
+        writer = csv.DictWriter(stream, fieldnames=list(records[0]))
+        writer.writeheader()
+        writer.writerows(records)
+
+
+def _score_all(args, rows, gvc, recons, source, output, model, records, coded):
     for row in rows:
         seq = row["sequence"]
         folder = gvc / f"{seq}_GVC1D_qp4_fp16/recon"
@@ -178,15 +205,11 @@ def main():
             if args.reference_dir:
                 decoded, kbps = saved_reference(args.reference_dir, seq, name, qp, switch)
             else:
-                decoded, kbps = reference_codec(row, source, output, name, paths, qp, switch)
+                decoded, kbps = coded[(seq, name)].result()
             records.append(dict(sequence=seq, codec=name, qp=qp, bitrate_kbps=kbps,
                                 **score(model, source, row, decoded, "yuv", args.ffmpeg)))
             if name == "VVC":
                 demo(output / "demo", row, recon, dict(codec=name, decoded=decoded), args.ffmpeg)
-    with (output / "summary.csv").open("w", newline="") as stream:
-        writer = csv.DictWriter(stream, fieldnames=list(records[0]))
-        writer.writeheader()
-        writer.writerows(records)
 
 
 if __name__ == "__main__":
