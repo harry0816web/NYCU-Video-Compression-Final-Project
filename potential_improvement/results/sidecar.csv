@@ -1,0 +1,5 @@
+variant,sidecar_bytes,added_kbps,total_kbps,poster_psnr_db
+baseline,0,0,450.728,17.920
+crf34,9223,36.892,487.620,31.284
+crf28,28615,114.460,565.188,34.448
+crf22,116073,464.292,915.020,37.117
