@@ -19,7 +19,10 @@ def run_logged(command, log):
         subprocess.run(command, stdout=stream, stderr=subprocess.STDOUT, check=True)
 
 
-def closest_qp(rates, target):
+MAX_QP = {"HEVC": 51, "VVC": 63}
+
+
+def closest_qp(rates, target, max_qp):
     best = min(rates, key=lambda qp: abs(rates[qp] - target))
     if abs(rates[best] / target - 1) <= 0.05:
         return None
@@ -35,7 +38,7 @@ def closest_qp(rates, target):
     direction = 1 if above else -1
     extreme = max(rates) if above else min(rates)
     step = max(1, round(abs(math.log(rates[extreme] / target)) * 6 / math.log(2)))
-    candidate = max(0, min(51, extreme + direction * step))
+    candidate = max(0, min(max_qp, extreme + direction * step))
     return candidate if candidate not in rates else None
 
 
@@ -46,12 +49,18 @@ def match(job, *, source, output):
     fps = int(row["fps_num"]) // int(row["fps_den"])
     folder = output / seq / name
     folder.mkdir(parents=True, exist_ok=True)
-    rates = {}
+    rates = {
+        int(stream.stem[2:]): stream.stat().st_size * 8 * fps / frames / 1000
+        for stream in folder.glob("qp[0-9]*.bin")
+        if stream.stem[2:].isdigit() and stream.is_file()
+    }
     first, second = sorted(reference, key=lambda r: abs(math.log(float(r["bitrate_kbps"]) / target)))[:2]
     first_qp, second_qp = int(first["qp"]), int(second["qp"])
     first_rate, second_rate = float(first["bitrate_kbps"]), float(second["bitrate_kbps"])
     slope = math.log(second_rate / first_rate) / (second_qp - first_qp)
-    qp = max(0, min(51, round(first_qp + math.log(target / first_rate) / slope)))
+    max_qp = MAX_QP[name]
+    qp = (closest_qp(rates, target, max_qp) if rates else
+          max(0, min(max_qp, round(first_qp + math.log(target / first_rate) / slope))))
     while qp is not None:
         stream = folder / f"qp{qp}.bin"
         temporary = stream.with_suffix(".partial")
@@ -64,7 +73,7 @@ def match(job, *, source, output):
             temporary.replace(stream)
         rates[qp] = stream.stat().st_size * 8 * fps / frames / 1000
         print(f"{seq} {name} QP {qp}: {rates[qp]:.2f} kbps", flush=True)
-        qp = closest_qp(rates, target)
+        qp = closest_qp(rates, target, max_qp)
     best = min(rates, key=lambda qp: abs(rates[qp] - target))
     decoded = folder / f"qp{best}_decoded.yuv"
     temporary = decoded.with_suffix(".partial")
@@ -130,7 +139,7 @@ def refine(job, *, source, output, previous):
     best_rate = candidates[closest()][0]
     if abs(best_rate / target - 1) > 0.01:
         neighbor = best_qp + (1 if best_rate > target else -1)
-        if 0 <= neighbor <= 51:
+        if 0 <= neighbor <= MAX_QP[name]:
             encode(neighbor)
             low_qp = min(best_qp, neighbor)
             lower = encode(low_qp + 1)
@@ -264,6 +273,7 @@ def main():
     parser.add_argument("--gvc-qp", type=int, default=7)
     parser.add_argument("--workers", type=int, default=6)
     parser.add_argument("--refine-from", type=Path, help="Reuse an earlier integer-QP run")
+    parser.add_argument("--match-only", action="store_true", help="Stop after writing matches.json")
     args = parser.parse_args()
     source = repo.parent / "test"
     gvc = repo / "results/test_yuv_120frames"
@@ -288,6 +298,8 @@ def main():
     with ThreadPoolExecutor(args.workers) as pool:
         matches = list(pool.map(task, jobs))
     (output / "matches.json").write_text(json.dumps(matches, default=str, indent=2))
+    if args.match_only:
+        return
 
     os.environ["CUDA_VISIBLE_DEVICES"] = ""
     os.environ.setdefault("TORCH_HOME", str(repo / "ckpts/torch"))
