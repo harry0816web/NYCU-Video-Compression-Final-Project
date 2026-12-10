@@ -67,6 +67,8 @@ bash scripts/run_class_c.sh
 
 腳本先用 SHA-256 驗證 YUV，跑 GVC1D 的 QP 0、2、4、7 畫質和估計 bpp，再寫出 QP 7 的三支位元流，最後在 CPU 跑 HM/VTM 的整數 QP 搜尋及第二輪微調。它重用已有的兩個 GVC1D 結果目錄；若前次中斷，請將未完成的結果目錄改名後再執行。HM/VTM 依歷次報告的做法匹配 **GVC1D QP 7 的估計碼率**。在 `results/class_c_refined/summary.csv` 可查 MS-SSIM、LPIPS 與實際 HM/VTM 碼率。HM/VTM 的執行時間依 CPU 而異。
 
+主實驗完成後，請依 [Potential Improvement 重跑說明](potential_improvement/README.md) 另外執行紋理補強實驗，可沿用主實驗產生的 GVC1D QP 7 重建影格。
+
 若只要驗證 GVC1D 實際 bitrate，可直接執行以下指令，只需權重、三個熵編碼擴充與 test 資料夾。每次指定新的輸出目錄。
 
 ```bash
