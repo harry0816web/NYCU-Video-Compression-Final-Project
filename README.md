@@ -1,6 +1,6 @@
 # GVC1D Video Compression Experiments
 
-We compress three 720p test sequences (Mobcal, ParkRun, FourPeople; 120 frames each) with GVC1D, compare GVC1D QP 4 against HEVC and VVC, and evaluate a texture enhancement on top of GVC1D QP 7. [Demo videos (GVC1D left, VVC right)](demo/) · [GVC1D reconstructions](reconstructions/)
+We compress three 720p test sequences (Mobcal, ParkRun, FourPeople; 120 frames each) with GVC1D and compare GVC1D QP 4 against HEVC and VVC. [Demo videos (GVC1D left, VVC right)](demo/) · [GVC1D reconstructions](reconstructions/)
 
 - **Model:** GVC1D 32×16 with the DLF I-frame codec
 - **Paper:** *Generative Video Compression with One-Dimensional Latent Representation*, CVPR 2026 ([project page](https://gvc1d.github.io/), [official code](https://github.com/GVC1D/GVC1D/tree/efdff79))
@@ -52,15 +52,7 @@ bash scripts/run_single_inference.sh VIDEO.yuv WIDTH HEIGHT FPS [OUTPUT_DIR]
 
 The input must be 8-bit I420. Output goes to `results/single-<name>-qp7/`: the reconstructed video, `result.csv` and `per_frame.csv`. Use `FRAMES=N` to encode only the first N frames.
 
-## 3. QP 7 texture enhancement
-
-```bash
-bash scripts/run_improvement.sh
-```
-
-Output goes to `results/improvement-qp7/`. See [potential_improvement/README.md](potential_improvement/README.md) for the method and results.
-
-## 4. Reproduce GVC1D vs. HEVC vs. VVC
+## 3. Reproduce GVC1D vs. HEVC vs. VVC
 
 This needs the provided HM/VTM reference encoders and a C++ compiler. Build them first:
 
