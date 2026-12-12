@@ -78,3 +78,7 @@ bash scripts/run_exp.sh
 | TestSeq3 · FourPeople | 60 | 4 | 38, QPIncrementFrame=77 | 37 |
 
 The QPs above are chosen so that HEVC and VVC match GVC1D's bitrate. Output goes to `results/exp-qp4/`: `summary.csv`, reconstructions and side-by-side demos. The six HM/VTM encodes run in parallel; set `WORKERS` to change how many run at once. Our submitted numbers are in [experiment/summary.csv](experiment/summary.csv).
+
+## Code Reference
+
+- GVC1D: https://github.com/GVC1D/GVC1D
